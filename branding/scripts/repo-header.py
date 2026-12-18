@@ -1,29 +1,19 @@
 #!/usr/bin/env python3
 """
-Generates a Jellyfin repository header.
+Generates a Jellyfin repository header as an SVG and a PNG.
 
 Usage:
-    python generate.py root "Jellyfin"
-    python generate.py main "Jellyfin for Android TV"
-    python generate.py labs "Swiftfin"
+    python repo-header.py root "Jellyfin" --repo jellyfin
+    python repo-header.py main "Jellyfin for Android TV" --repo jellyfin-androidtv
+    python repo-header.py labs "Swiftfin" --repo Swiftfin
 
-root:   The Jellyfin server repo:   "The Free Software Media System"
-main:   An official project:        "Part of the Jellyfin Project"
-labs:   A Jellyfin Labs project:    "Part of Jellyfin Labs"
+Options:
+    --repo NAME         Repository name, used lowercased for the folder
+    --format svg|png    Only write one format
 
-Writes <name>.svg and <name>.png (lowercase, dashes), or set the name with --out
-Writes both an SVG and a high-res PNG (3x, 3240 px wide). Use --format svg or --format png for just one.
+Writes branding/repositories/<repo>/header.svg and header.png.
 
-The logo comes from branding/SVG/icon-transparent.svg, so headers follow it if it changes.
-
-Requirements:
-    pip install fonttools uharfbuzz
-    pip install resvg-py  (for the PNG)
-
-Fonts: Figtree and Inter (https://fonts.google.com/specimen/Figtree, .../Inter).
-    Nothing to install by hand. If they aren't installed, they're downloaded once from Google Fonts
-    into ~/.cache/jellyfin-branding. If that fails too (offline), a common system font is used instead.
-    The text is turned into shapes, so the headers themselves need no fonts to display.
+Requirements: pip install fonttools uharfbuzz resvg-py
 """
 
 import argparse
@@ -41,7 +31,7 @@ from fontTools.pens.transformPen import TransformPen
 from fontTools.ttLib import TTFont
 
 HERE = pathlib.Path(__file__).resolve().parent
-logging.getLogger("fontTools").setLevel(logging.ERROR)  # hide harmless font warnings
+logging.getLogger("fontTools").setLevel(logging.ERROR)
 
 TAGLINES = {
     "root": "The Free Software Media System",
@@ -52,43 +42,37 @@ TAGLINES = {
 WIDTH, BAND, LOGO, INSET = 1080, 120, 150, 4
 BODY = "#000B25"
 
-DEFAULT_DIR = HERE
-LOGO_FILE = HERE.parent / "SVG" / "icon-transparent.svg"  # The official Jellyfin logo
+LOGO_FILE = HERE.parent / "SVG" / "icon-transparent.svg"
 
 
 def logo(x: float, y: float, size: float) -> str:
-    """Place the official logo as-is, with its own colors, at x, y."""
     svg = LOGO_FILE.read_text()
     svg = re.sub(r"<\?xml.*?\?>|<!--.*?-->|<title>.*?</title>", "", svg, flags=re.S).strip()
     return re.sub(r"<svg\b[^>]*>", f'<svg x="{x}" y="{y}" width="{size}" height="{size}" viewBox="0 0 512 512">',
                   svg, count=1)
 
 
-CACHE = pathlib.Path.home() / ".cache" / "jellyfin-branding"  # downloaded fonts live here, not in the repo
+CACHE = pathlib.Path.home() / ".cache" / "jellyfin-branding"
 
 FONT_DIRS = [
     CACHE,
-    pathlib.Path.home() / "Library" / "Fonts", pathlib.Path("/Library/Fonts"),  # macOS
+    pathlib.Path.home() / "Library" / "Fonts", pathlib.Path("/Library/Fonts"),
     pathlib.Path("/System/Library/Fonts"),
-    pathlib.Path("/usr/share/fonts"), pathlib.Path("/usr/local/share/fonts"),  # Linux
+    pathlib.Path("/usr/share/fonts"), pathlib.Path("/usr/local/share/fonts"),
     pathlib.Path.home() / ".local" / "share" / "fonts", pathlib.Path.home() / ".fonts",
-    pathlib.Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts",  # Windows
+    pathlib.Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts",
     pathlib.Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Fonts",
 ]
 
-# Official copies from the Google Fonts repo, downloaded once if the font isn't installed.
 DOWNLOADS = {
     "Figtree": "https://github.com/google/fonts/raw/main/ofl/figtree/Figtree%5Bwght%5D.ttf",
     "Inter": "https://github.com/google/fonts/raw/main/ofl/inter/Inter%5Bopsz,wght%5D.ttf",
 }
 
-# Last resort if the brand font can't be found or downloaded, e.g. when offline.
 FALLBACKS = ["Arial", "Helvetica Neue", "Helvetica", "DejaVu Sans", "Liberation Sans", "Noto Sans", "Segoe UI"]
 
 
 def search(family: str, weight: int):
-    """An upright font in this family: the variable one if there is one,
-    otherwise the static file closest to the weight."""
     best, best_gap = None, None
     for folder in FONT_DIRS:
         if not folder.is_dir():
@@ -114,22 +98,19 @@ def search(family: str, weight: int):
 
 
 def download(family: str) -> bool:
-    """Fetch the official font into the cache. Returns False if that isn't possible."""
     try:
         CACHE.mkdir(parents=True, exist_ok=True)
         target = CACHE / f"{family}.ttf"
         with urllib.request.urlopen(DOWNLOADS[family], timeout=20) as r:
             data = r.read()
         target.write_bytes(data)
-        TTFont(target)  # make sure it's a real font
+        TTFont(target)
         return True
     except Exception:
         return False
 
 
 def find_font(family: str, weight: int) -> pathlib.Path:
-    """Installed font, else a one-time download, else a common system font. Never fails
-    while any usable font exists."""
     path = search(family, weight)
     if path:
         return path
@@ -141,14 +122,12 @@ def find_font(family: str, weight: int) -> pathlib.Path:
     for other in FALLBACKS:
         path = search(other, weight)
         if path:
-            print(f"Warning: couldn't get {family}, using {other} instead. "
-                  f"Install it from https://fonts.google.com/specimen/{family} for the real look.", file=sys.stderr)
+            print(f"Warning: {family} not found, using {other}", file=sys.stderr)
             return path
-    sys.exit(f"No usable font found. Install {family} from https://fonts.google.com/specimen/{family}")
+    sys.exit(f"{family} not found")
 
 
 class Font:
-    """An installed font at one weight, used to turn text into shapes."""
 
     def __init__(self, family: str, axes: dict):
         face = hb.Face(hb.Blob.from_file_path(str(find_font(family, axes["wght"]))))
@@ -168,7 +147,6 @@ class Font:
         return sum(p.x_advance for p in self._shape(text)[1]) * size / self.upm
 
     def path(self, text: str, size: float, center_x: float, baseline: float, attrs: str) -> str:
-        """The text as one <path>, centered on center_x."""
         scale = size / self.upm
         x = center_x - self.width(text, size) / 2
         pen = SVGPathPen(None, ntos=lambda v: f"{v:.2f}".rstrip("0").rstrip("."))
@@ -185,7 +163,7 @@ def build(kind: str, name: str) -> str:
     title = Font("Figtree", {"wght": 800})
     ui = Font("Inter", {"wght": 500, "opsz": 14})
 
-    size = 34  # shrink long names to fit, but not below 22
+    size = 34
     while title.width(name, size) > WIDTH - 96 and size > 22:
         size -= 1
 
@@ -212,8 +190,7 @@ def build(kind: str, name: str) -> str:
 
 
 def png(svg: str, zoom: int = 3) -> bytes:
-    """Render the header to a PNG at 3x (3240 px wide)."""
-    import resvg_py  # only needed for PNGs
+    import resvg_py
 
     svg = svg.replace('width="100%"', f'width="{WIDTH}"', 1)
     return bytes(resvg_py.svg_to_bytes(svg_string=svg, zoom=zoom))
@@ -221,22 +198,25 @@ def png(svg: str, zoom: int = 3) -> bytes:
 
 def main() -> None:
     p = argparse.ArgumentParser(description="Generate a Jellyfin repository header.")
-    p.add_argument("kind", choices=TAGLINES, help="root (Jellyfin Server), main (Official Clients, SDKs, etc.), or labs")
-    p.add_argument("name", help='Project name, e.g. "Jellyfin for Android TV", "Swiftfin", etc.')
-    p.add_argument("--format", choices=["both", "svg", "png"], default="both", help="both (default), svg, or png")
-    p.add_argument("--out", help="Output file name; the .svg/.png ending is set for you")
+    p.add_argument("kind", choices=TAGLINES)
+    p.add_argument("name")
+    p.add_argument("--format", choices=["both", "svg", "png"], default="both")
+    p.add_argument("--repo")
     a = p.parse_args()
 
-    slug = re.sub(r"[^a-z0-9]+", "-", a.name.lower()).strip("-")
-    base = re.sub(r"\.(svg|png)$", "", a.out) if a.out else str(DEFAULT_DIR / slug)
-    pathlib.Path(base).parent.mkdir(parents=True, exist_ok=True)
+    folder = re.sub(r"[^a-z0-9.]+", "-", (a.repo or a.name).lower()).strip("-")
+    out = HERE.parent / "repositories" / folder
     svg = build(a.kind, a.name)
-    if a.format in ("both", "svg"):
-        pathlib.Path(base + ".svg").write_text(svg)
-        print(f"Wrote {base}.svg")
-    if a.format in ("both", "png"):
-        pathlib.Path(base + ".png").write_bytes(png(svg))
-        print(f"Wrote {base}.png")
+    for ext in ("svg", "png"):
+        if a.format not in ("both", ext):
+            continue
+        path = out / f"header.{ext}"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if ext == "svg":
+            path.write_text(svg)
+        else:
+            path.write_bytes(png(svg))
+        print(f"Wrote {path.relative_to(HERE.parent)}")
 
 
 if __name__ == "__main__":
